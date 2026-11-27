@@ -1,6 +1,6 @@
 #!/bin/bash
 # Open a Wu remote project on the local machine via reverse SSH tunnel.
-# Usage: wu [directory]  (defaults to current directory)
+# Usage: wu [file-or-directory]  (defaults to current directory)
 #
 # Installed on the remote server. Requires:
 #   - wu-listener running on the local Mac
@@ -10,16 +10,30 @@
 # Set it in your shell config, e.g.: export WU_SSH_HOST="my-server"
 
 if (( $# > 1 )); then
-    echo "Usage: wu [directory]" >&2
+    echo "Usage: wu [file-or-directory]" >&2
     exit 2
 fi
 
-dir="${1:-.}"
-dir=$(cd -- "$dir" 2>/dev/null && pwd) || { echo "wu: cannot access '$dir'" >&2; exit 1; }
+target="${1:-.}"
+if [[ -d "$target" ]]; then
+    target_path="$(cd -- "$target" 2>/dev/null && pwd -P)" || {
+        echo "wu: cannot access '$target'" >&2
+        exit 1
+    }
+elif [[ -f "$target" ]]; then
+    target_parent="$(cd -- "$(dirname -- "$target")" 2>/dev/null && pwd -P)" || {
+        echo "wu: cannot access '$target'" >&2
+        exit 1
+    }
+    target_path="$target_parent/$(basename -- "$target")"
+else
+    echo "wu: cannot access '$target'" >&2
+    exit 1
+fi
 
 host="${WU_SSH_HOST:-$(hostname -f 2>/dev/null || hostname)}"
 
-response="$(printf '%s\0%s\0' "$host" "$dir" | nc -q1 127.0.0.1 7682 2>/dev/null)" || {
+response="$(printf '%s\0%s\0' "$host" "$target_path" | nc -q1 127.0.0.1 7682 2>/dev/null)" || {
     echo "wu: could not connect to local listener on port 7682" >&2
     echo "  Make sure wu-listener is running and SSH has RemoteForward 7682" >&2
     exit 1
@@ -29,4 +43,4 @@ if [[ "$response" != "OK" ]]; then
     echo "wu: local listener rejected the request; check /tmp/wu-listener.err" >&2
     exit 1
 fi
-echo "Opening Wu at $dir"
+echo "Opening Wu at $target_path"
